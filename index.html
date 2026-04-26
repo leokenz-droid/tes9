@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pengingat Jadwal Pelajaran</title>
+    <style>
+        :root { --primary: #6366f1; --bg: #f1f5f9; }
+        body { 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            background-color: var(--bg); 
+            margin: 0;
+            display: flex; 
+            justify-content: center; 
+            align-items: flex-start;
+            min-height: 100vh;
+            padding: 20px; 
+            box-sizing: border-box;
+        }
+        .card { 
+            background: white; 
+            width: 100%; 
+            /* Lebar diperbesar agar tidak gepeng */
+            max-width: 600px; 
+            padding: 30px; 
+            border-radius: 20px; 
+            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04);
+        }
+        h2 { text-align: center; color: var(--primary); margin-top: 0; font-size: 28px; }
+        label { font-weight: 600; font-size: 15px; display: block; margin-top: 20px; color: #475569; }
+        select, textarea { 
+            width: 100%; 
+            padding: 14px; 
+            margin-top: 8px; 
+            border: 2px solid #e2e8f0; 
+            border-radius: 12px; 
+            box-sizing: border-box; 
+            font-size: 16px; 
+            transition: all 0.3s;
+            background: #f8fafc;
+        }
+        select:focus, textarea:focus { outline: none; border-color: var(--primary); background: white; box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1); }
+        textarea { resize: vertical; min-height: 80px; }
+        button { 
+            background: var(--primary); 
+            color: white; 
+            border: none; 
+            padding: 16px; 
+            border-radius: 12px; 
+            cursor: pointer; 
+            width: 100%; 
+            font-size: 18px; 
+            font-weight: bold; 
+            margin-top: 30px; 
+            box-shadow: 0 10px 15px -3px rgba(99, 102, 241, 0.3);
+            transition: transform 0.2s, opacity 0.2s;
+        }
+        button:active { transform: scale(0.98); }
+        .status { text-align: center; font-size: 14px; margin-top: 15px; color: #10b981; font-weight: 600; display: none; }
+        .info { font-size: 13px; color: #64748b; margin-top: 20px; line-height: 1.6; background: #eff6ff; padding: 15px; border-radius: 12px; border-left: 4px solid var(--primary); }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>📚 Jadwal Pelajaran</h2>
+    
+    <label>Kamu adalah:</label>
+    <select id="genderSelect">
+        <option value="L">Laki-laki</option>
+        <option value="P">Perempuan</option>
+    </select>
+
+    <div id="inputs">
+        <label>Senin:</label>
+        <textarea id="j-1" placeholder="Masukkan pelajaran hari Senin..."></textarea>
+        
+        <label>Selasa:</label>
+        <textarea id="j-2" placeholder="Masukkan pelajaran hari Selasa..."></textarea>
+        
+        <label>Rabu:</label>
+        <textarea id="j-3" placeholder="Masukkan pelajaran hari Rabu..."></textarea>
+        
+        <label>Kamis:</label>
+        <textarea id="j-4" placeholder="Masukkan pelajaran hari Kamis..."></textarea>
+        
+        <label>Jumat:</label>
+        <textarea id="j-5" placeholder="Masukkan pelajaran hari Jumat..."></textarea>
+    </div>
+
+    <button onclick="simpanData()">Simpan Jadwal & Aktifkan</button>
+    <p id="status" class="status">✅ Jadwal berhasil disimpan & Notifikasi aktif!</p>
+
+    <div class="info">
+        <b>Info Otomatis:</b><br>
+        Web ini akan mengirim notifikasi ke HP/Laptop kamu setiap jam <b>20:00 - 00:00</b> pada malam sebelum hari sekolah dimulai.
+    </div>
+</div>
+
+<script>
+    // --- SERVICE WORKER ---
+    const swCode = `
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', () => console.log('SW Active'));
+        self.addEventListener('notificationclick', (e) => {
+            e.notification.close();
+            e.waitUntil(clients.openWindow(e.notification.data || '/'));
+        });
+    `;
+    const blob = new Blob([swCode], { type: 'application/javascript' });
+    const swUrl = URL.createObjectURL(blob);
+    if ('serviceWorker' in navigator) { navigator.serviceWorker.register(swUrl); }
+
+    // --- LOGIKA UTAMA ---
+    function simpanData() {
+        Notification.requestPermission().then(permission => {
+            if (permission !== 'granted') {
+                alert('Izin notifikasi ditolak. Tolong izinkan di setelan browser agar pengingat muncul!');
+                return;
+            }
+
+            const data = {
+                gender: document.getElementById('genderSelect').value,
+                jadwal: {
+                    1: document.getElementById('j-1').value,
+                    2: document.getElementById('j-2').value,
+                    3: document.getElementById('j-3').value,
+                    4: document.getElementById('j-4').value,
+                    5: document.getElementById('j-5').value
+                }
+            };
+
+            localStorage.setItem('appData', JSON.stringify(data));
+            const stat = document.getElementById('status');
+            stat.style.display = 'block';
+            setTimeout(() => { stat.style.display = 'none'; }, 4000);
+            
+            cekJadwal();
+        });
+    }
+
+    function cekJadwal() {
+        const rawData = localStorage.getItem('appData');
+        if (!rawData) return;
+
+        const data = JSON.parse(rawData);
+        const now = new Date();
+        const jam = now.getHours();
+        const hariIni = now.getDay(); 
+
+        // Jendela Notifikasi: 8 Malam (20) sampai Tengah Malam
+        if (jam >= 20 && jam <= 23) {
+            const tglSkrg = now.toDateString();
+            const terakhir = localStorage.getItem('lastNotif');
+
+            if (terakhir !== tglSkrg) {
+                let besok = hariIni + 1;
+                if (besok > 5) return; 
+
+                const teksJadwal = data.jadwal[besok];
+                if (teksJadwal && teksJadwal.trim() !== "") {
+                    tampilkanNotif(data.gender, teksJadwal);
+                    localStorage.setItem('lastNotif', tglSkrg);
+                }
+            }
+        }
+    }
+
+    function tampilkanNotif(gender, isi) {
+        const sapaan = (gender === 'L') ? 'ini jadwal pelajaran buat besok ya ganteng' : 'ini jadwal pelajaran buat besok ya cantik';
+        
+        navigator.serviceWorker.ready.then(reg => {
+            reg.showNotification('Peringatan Jadwal Besok!', {
+                body: `${sapaan}\n📚 Pelajaran: ${isi}`,
+                icon: 'https://cdn-icons-png.flaticon.com/512/2693/2693507.png',
+                vibrate: [200, 100, 200],
+                data: window.location.href,
+                requireInteraction: true
+            });
+        });
+    }
+
+    setInterval(cekJadwal, 60000);
+
+    window.onload = () => {
+        const saved = JSON.parse(localStorage.getItem('appData'));
+        if (saved) {
+            document.getElementById('genderSelect').value = saved.gender;
+            for (let i = 1; i <= 5; i++) {
+                document.getElementById(`j-${i}`).value = saved.jadwal[i] || '';
+            }
+        }
+    };
+</script>
+
+</body>
+</html>
